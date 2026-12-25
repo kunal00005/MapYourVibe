@@ -1,0 +1,13 @@
+.env*
+*.sqlite3*
+*.log
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.tanstack/
+.output/
+dist/
+.wrangler/
+.codex/
+.agents/
