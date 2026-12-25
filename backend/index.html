@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MapYourVibe · Local showcase</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1080px;padding:28px;background:#101016;color:#fafafa;font:16px system-ui}
+header,section,form,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.row{justify-content:space-between}
+header{padding-bottom:22px;border-bottom:1px solid #34343d}b{font-size:22px}em{color:#bcff64;font-style:normal}
+h1{font-size:clamp(40px,7vw,78px);letter-spacing:-.06em;line-height:1;margin:48px 0 20px}
+small,p,time{color:#b8b7c8}button,input,select{font:inherit;border-radius:10px;padding:11px 14px;max-width:100%}
+input,select{background:#202029;border:1px solid #484854;color:white}button{background:#bcff64;border:0;font-weight:650;cursor:pointer}
+button:disabled{opacity:.5}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:22px}
+article,dialog{background:#1b1b24;color:white;border:1px solid #353541;border-radius:20px;padding:18px}
+img{width:100%;aspect-ratio:2;object-fit:cover;border-radius:12px}article h2{margin:12px 0 4px}
+dialog{max-width:min(420px,94vw)}dialog::backdrop{background:#000b}form>*{width:100%}#notice{color:#bcff64;min-height:24px}li{padding:10px}ul{padding-left:18px}
+</style>
+<header><b>Map<em>Your</em>Vibe</b><small>LOCAL DEMO · NO REAL PAYMENTS</small><button id="account">Sign in</button></header>
+<h1>Find your <em>next night.</em></h1>
+<div class="row"><input type="search" id="filter" placeholder="Search events or cities" aria-label="Search events or cities"><small id="count"></small></div>
+<p id="notice" role="status"></p><section id="grid"></section>
+<div id="wallet" hidden><h2>My demo tickets</h2><ul id="tickets"></ul></div>
+<dialog id="modal"><div class="row"><h2>Local account</h2><button id="closeModal">Close</button></div>
+<p>Use made-up details and a unique demo password. No emails are sent.</p>
+<form id="auth"><input name="name" placeholder="Display name for signup" maxlength="80">
+<input type="email" name="email" required placeholder="you@example.invalid">
+<input type="password" name="password" required minlength="8" maxlength="128" placeholder="Password (8+ characters)">
+<button value="login">Sign in</button><button value="signup">Create demo account</button></form><p id="problem" role="alert"></p></dialog>
+<script>
+const el=id=>document.getElementById(id)
+let user, events=[]
+async function api(path,data){
+ const res=await fetch('/api/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})
+ const result=await res.json()
+ if(!res.ok)throw Error(result.message||'Request failed')
+ return result.data
+}
+function draw(){
+ const query=el('filter').value.toLowerCase()
+ const visible=events.filter(e=>(e.title+' '+e.city+' '+e.category).toLowerCase().includes(query))
+ el('count').textContent=visible.length+' events'
+ el('grid').replaceChildren()
+ for(const e of visible){
+  const t=e.ticketTypes[0],card=document.createElement('article')
+  card.innerHTML='<img alt=""><h2></h2><time></time><p></p><div class="row"><strong></strong><button>Book one demo ticket</button></div>'
+  const get=s=>card.querySelector(s)
+  get('img').src=e.bannerUrl
+  get('h2').textContent=e.title
+  get('time').textContent=new Date(e.eventDate).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})
+  get('p').textContent=e.venueName+' · '+e.city+' · '+t.remaining+' left'
+  const fee=Math.round(t.priceInPaise*.06)
+  get('strong').textContent='₹'+((t.priceInPaise+fee+Math.round(fee*.18))/100).toFixed(2)+' incl. fees'
+  const btn=get('button')
+  btn.disabled=!t.remaining
+  btn.onclick=async()=>{
+   if(!user)return el('modal').showModal()
+   btn.disabled=true
+   let hold
+   try{
+    hold=await api('inventory/reserve',{entityType:'TICKET_TYPE',entityId:t.id,quantity:1})
+    await api('orders',{reservationIds:[hold.id]})
+    hold=null
+    el('notice').textContent='Demo booking confirmed. See My demo tickets below. No money was charged.'
+    await refresh()
+   }catch(err){
+    if(hold)await api('inventory/'+hold.id+'/release',{}).catch(()=>{})
+    el('notice').textContent=err.message
+    btn.disabled=false
+   }
+  }
+  el('grid').append(card)
+ }
+}
+async function refresh(){
+ user=await api('auth/me').catch(()=>null)
+ el('account').textContent=user?user.name+' · Sign out':'Sign in'
+ el('wallet').hidden=!user
+ el('tickets').replaceChildren()
+ if(user)for(const t of await api('users/tickets')){
+  const li=document.createElement('li')
+  li.textContent=t.orderItem.ticketType.listing.title+' · '+t.ticketNumber+' · Demo only'
+  el('tickets').append(li)
+ }
+ events=await api('events')
+ draw()
+}
+el('filter').oninput=draw
+el('closeModal').onclick=()=>el('modal').close()
+el('account').onclick=async()=>{
+ if(!user)return el('modal').showModal()
+ await api('auth/logout',{})
+ el('notice').textContent=''
+ await refresh()
+}
+el('auth').onsubmit=async ev=>{
+ ev.preventDefault()
+ const fields=Object.fromEntries(new FormData(ev.target))
+ try{
+  await api('auth/'+ev.submitter.value,{...fields,name:fields.name||'Guest'})
+  el('modal').close()
+  ev.target.reset()
+  el('problem').textContent=''
+  await refresh()
+ }catch(err){el('problem').textContent=err.message}
+}
+refresh().catch(err=>el('notice').textContent=err.message)
+</script></html>
